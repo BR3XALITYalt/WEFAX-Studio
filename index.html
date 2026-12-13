@@ -160,8 +160,8 @@ const title=d.type==="terrain"?"TERRAIN ELEVATION · COPERNICUS GLO-90":d.type==
 c.fillText(title,65,61);c.font="14px Arial";
 const valid=d.type==="terrain"?"STATIC DIGITAL ELEVATION MODEL":"VALID: "+d.times[index].replace("T"," ")+" UTC    ·    OPEN-METEO FORECAST";
 c.fillText(valid,67,88);
-graticule(c,b,p,col);const g=atTime(d,index);
-let range=null;if(o.shading&&d.type!=="surface")range=drawScalarField(c,g,b,p,o.negative);
+const g=atTime(d,index);let range=null;if(o.shading&&d.type!=="surface")range=drawScalarField(c,g,b,p,o.negative);
+graticule(c,b,p,col);
 if(o.coast&&coastData)coastlines(c,b,p,col);
 if(o.contours){const step=d.type==="terrain"?250:d.type==="surface"?4:(Number(o.level)>=700?30:60);contours(c,g,b,p,step,col);}
 if(o.barbs&&d.type!=="terrain"){g.forEach(row=>row.forEach(v=>{const q=project(v.lon,v.lat,b,p);windBarb(c,q.x,q.y,v.speed,v.direction,col);}));}
@@ -173,7 +173,7 @@ c.fillText(descriptor+(o.barbs&&d.type!=="terrain"?"    ·    WIND BARBS · knot
 c.textAlign="right";c.fillText("WEFAX STUDIO · FORECAST VISUALIZATION",w-65,h-35);c.textAlign="left";
 }
 function placeholder(){const w=canvas.width,h=canvas.height;ctx.fillStyle="#fff";ctx.fillRect(0,0,w,h);ctx.strokeStyle="#222";ctx.strokeRect(40,40,w-80,h-80);ctx.textAlign="center";ctx.fillStyle="#111";ctx.font="bold 36px Arial";ctx.fillText("WEFAX STUDIO",w/2,h/2-16);ctx.font="18px Arial";ctx.fillText("Select an area and generate a weather chart.",w/2,h/2+22);ctx.textAlign="left";}
-function opts(){return{type:$("type").value,level:$("level").value,size:$("size").value,barbs:$("barbs").checked,contours:$("contours").checked,coast:$("coast").checked,negative:$("negative").checked};}
+function opts(){return{type:$("type").value,level:$("level").value,size:$("size").value,shading:$("shading").checked,barbs:$("barbs").checked,contours:$("contours").checked,coast:$("coast").checked,negative:$("negative").checked};}
 async function generate(){if(!map){status("Map unavailable. Reload after checking your connection.","error");return;}if(!captureBounds())return;const o=opts(),button=$("generate");button.disabled=true;$("download").disabled=true;$("redraw").disabled=true;status(o.type==="terrain"?"Sampling Copernicus terrain elevations…":"Requesting weather samples…");try{const d=o.type==="terrain"?await fetchTerrain(bounds):await fetchGrid(bounds,Number($("density").value),o.type,o.level);dataCache=d;if(o.type==="terrain")setStaticTime();else fillTimes(d.times);optionsCache=o;const sampleCount=d.grid.length*d.grid.length;status("Received "+sampleCount+" grid samples. Rendering chart…");if(o.coast){try{await loadCoast();}catch(e){console.warn(e);}}render(dataCache,o.type==="terrain"?0:Number($("valid").value),o);$("download").disabled=false;$("redraw").disabled=false;status((o.type==="terrain"?"Terrain map generated":"Chart generated")+" · "+sampleCount+" sample points"+(o.type==="terrain"?" · Copernicus GLO-90":" · "+d.times[$("valid").value]+" UTC")+".","good");}catch(e){console.error(e);status(e.message||"Chart generation failed.","error");}finally{button.disabled=false;}}
 function redraw(){if(!dataCache)return;const o=opts();if(o.type!==dataCache.type||(o.type!=="terrain"&&(o.level!==dataCache.level||Number($("density").value)!==dataCache.size))){status("Chart type, pressure level, or grid density changed. Generate again to request matching data.");return;}optionsCache=o;render(dataCache,o.type==="terrain"?0:Number($("valid").value),o);$("download").disabled=false;status("Redrawn using cached data.","good");}
 function download(){if(!dataCache)return;const a=document.createElement("a"),stamp=$("valid").selectedOptions[0].textContent.replace(/[^0-9A-Za-z]+/g,"-");a.download="wefax-"+$("type").value+"-"+$("level").value+"hPa-"+stamp+".png";a.href=canvas.toDataURL("image/png");a.click();}
