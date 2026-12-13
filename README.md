@@ -23,7 +23,7 @@ Wind barbs use knots: pennant = 50 kt, full barb = 10 kt, and half barb = 5 kt.
 
 ## Data and rendering
 
-- **Weather:** Open-Meteo Forecast API, including multi-coordinate requests, pressure-level wind, geopotential height, and mean sea-level pressure.
+- **Weather:** Open-Meteo Forecast API, including multi-coordinate requests in batches of up to 100 locations, pressure-level wind, geopotential height, and mean sea-level pressure.
 - **Terrain:** Open-Meteo Elevation API, based on the Copernicus DEM GLO-90 90-metre digital elevation model. Terrain sampling uses a 33 × 33 grid, sent in batches of no more than 100 coordinates.
 - **Map selection:** Leaflet with OpenStreetMap tiles.
 - **Coastlines:** Natural Earth 1:110m coastline GeoJSON.
