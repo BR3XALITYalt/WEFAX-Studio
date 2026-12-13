@@ -37,7 +37,7 @@ canvas{display:block;max-width:100%;max-height:100%;width:auto;height:auto;backg
 </style>
 </head>
 <body>
-<header><div class="brand">WEFAX STUDIO</div><div class="meta">SYNOPTIC CHART GENERATOR · BROWSER EDITION</div></header>
+<header><div class="brand">WEFAX STUDIO</div><div class="meta">NCEP GFS 0.25° · SYNOPTIC RADIOFACSIMILE CHARTS</div></header>
 <div class="layout">
 <aside>
 <section class="section">
@@ -55,8 +55,9 @@ canvas{display:block;max-width:100%;max-height:100%;width:auto;height:auto;backg
 </section>
 <section class="section">
 <h2>03 · Chart layers</h2>
-<div class="check"><input id="barbs" type="checkbox"><label for="barbs">Wind barbs</label></div>
+<div class="check"><input id="barbs" type="checkbox" checked><label for="barbs">Wind barbs</label></div>
 <div class="check"><input id="contours" type="checkbox" checked><label for="contours">Height / pressure contours</label></div>
+<div class="check"><input id="labels" type="checkbox" checked><label for="labels">Contour labels</label></div>
 <div class="check"><input id="coast" type="checkbox" checked><label for="coast">Coastlines</label></div>
 <div class="check"><input id="negative" type="checkbox"><label for="negative">Negative fax (white on black)</label></div>
 <p class="hint">500 mb radiofax convention: 60 m height contours, highlighted 5640 m contour, and wind barbs at 30 kt and above.</p>
@@ -66,7 +67,7 @@ canvas{display:block;max-width:100%;max-height:100%;width:auto;height:auto;backg
 <button id="generate" class="primary">Generate weather chart</button>
 <div id="status" class="status" role="status" aria-live="polite">Ready. Choose an area and generate a chart.</div>
 </section>
-<p class="note">Forecast data: Open-Meteo. Coastlines: Natural Earth. Forecast visualizations are not official analyses, warnings, or navigation products.</p>
+<p class="note">NCEP GFS 0.25° fields via Open-Meteo. Contours are interpolated from nearest-cell model samples, not native GRIB rendering. This is not an official NOAA analysis or warning product.</p>
 </aside>
 <main>
 <section class="map-wrap" aria-label="Map area selector"><div id="map"></div><div class="map-label">PAN + ZOOM TO SELECT CHART EXTENT</div><button class="map-button" id="capture2">Use visible map area</button></section>
@@ -81,7 +82,6 @@ canvas{display:block;max-width:100%;max-height:100%;width:auto;height:auto;backg
 (function(){
 "use strict";
 const API="https://api.open-meteo.com/v1/forecast";
-const ELEVATION_API="https://api.open-meteo.com/v1/elevation";
 const COAST="https://cdn.jsdelivr.net/gh/nvkelso/natural-earth-vector@master/geojson/ne_110m_coastline.geojson";
 const $=id=>document.getElementById(id),canvas=$("chart"),ctx=canvas.getContext("2d");
 let map=null,bounds=null,dataCache=null,coastData=null,optionsCache=null;
@@ -92,18 +92,7 @@ function captureBounds(){const b=getBounds();if(b.north-b.south<.15||b.east-b.we
 function initMap(){if(!window.L){status("Leaflet could not load. Check your internet connection.","error");return;}map=L.map("map",{worldCopyJump:true}).setView([35,-100],4);L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:18,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(map);map.on("moveend",showBounds);map.whenReady(()=>{showBounds();setTimeout(()=>map.invalidateSize(),100);});}
 function samples(b,n){const a=[];for(let r=0;r<n;r++)for(let c=0;c<n;c++)a.push({row:r,col:c,lat:b.north-(b.north-b.south)*r/(n-1),lon:b.west+(b.east-b.west)*c/(n-1)});return a;}
 function variables(type,level){if(type==="surface")return["pressure_msl","wind_speed_10m","wind_direction_10m"];return["wind_speed_"+level+"hPa","wind_direction_"+level+"hPa","geopotential_height_"+level+"hPa"];}
-async function fetchTerrain(b){
-const n=33,pts=samples(b,n),grid=Array.from({length:n},()=>Array(n));
-for(let start=0;start<pts.length;start+=100){
-const chunk=pts.slice(start,start+100),url=new URL(ELEVATION_API);
-url.searchParams.set("latitude",chunk.map(p=>p.lat.toFixed(4)).join(","));
-url.searchParams.set("longitude",chunk.map(p=>p.lon.toFixed(4)).join(","));
-const response=await fetch(url);if(!response.ok)throw new Error("Elevation API HTTP "+response.status);
-const result=await response.json();if(!Array.isArray(result.elevation)||result.elevation.length!==chunk.length)throw new Error("Elevation API returned an incomplete sample batch.");
-chunk.forEach((p,i)=>{grid[p.row][p.col]={lat:p.lat,lon:p.lon,value:result.elevation[i]};});
-}
-return{grid,times:[],bounds:b,size:n,type:"terrain",level:null};
-}
+
 async function fetchGrid(b,n,type,level){
 const pts=samples(b,n),vars=variables(type,level),speedKey=type==="surface"?"wind_speed_10m":"wind_speed_"+level+"hPa",dirKey=type==="surface"?"wind_direction_10m":"wind_direction_"+level+"hPa",scalarKey=type==="surface"?"pressure_msl":"geopotential_height_"+level+"hPa";
 const grid=Array.from({length:n},()=>Array(n)),batches=[];
@@ -127,29 +116,14 @@ chunk.forEach((p,i)=>{const h=locations[i].hourly||{};grid[p.row][p.col]={lat:p.
 return{grid,times,bounds:b,size:n,type:type,level:level};
 }
 function fillTimes(times){const s=$("valid");s.replaceChildren();times.forEach((t,i)=>{const o=document.createElement("option");o.value=i;o.textContent=t.replace("T"," ")+" UTC";s.appendChild(o);});s.disabled=false;s.value=Math.min(6,times.length-1);}
-function setStaticTime(){const s=$("valid");s.replaceChildren();const o=document.createElement("option");o.textContent="Static terrain dataset";o.value="0";s.appendChild(o);s.disabled=true;}
-function atTime(d,i){if(d.type==="terrain")return d.grid.map(row=>row.map(p=>({lat:p.lat,lon:p.lon,speed:null,direction:null,value:p.value})));return d.grid.map(row=>row.map(p=>({lat:p.lat,lon:p.lon,speed:p.speed[i],direction:p.direction[i],value:p.scalar[i]})));}
+function atTime(d,i){return d.grid.map(row=>row.map(p=>({lat:p.lat,lon:p.lon,speed:p.speed[i],direction:p.direction[i],value:p.scalar[i]})));}
 function mercY(lat){const r=Math.max(-85,Math.min(85,lat))*Math.PI/180;return Math.log(Math.tan(Math.PI/4+r/2));}
 function project(lon,lat,b,p){const top=mercY(b.north),bottom=mercY(b.south);return{x:p.x+(lon-b.west)/(b.east-b.west)*p.w,y:p.y+(top-mercY(lat))/(top-bottom)*p.h};}
 function niceStep(v){const power=Math.pow(10,Math.floor(Math.log10(Math.max(v,.0001)))),n=v/power;return(n<1.5?1:n<3.5?2:n<7.5?5:10)*power;}
 function graticule(c,b,p,col){const dx=niceStep((b.east-b.west)/7),dy=niceStep((b.north-b.south)/6);c.save();c.strokeStyle=col.grid;c.fillStyle=col.muted;c.lineWidth=1;c.setLineDash([5,7]);c.font="17px Arial";for(let x=Math.ceil(b.west/dx)*dx;x<=b.east;x+=dx){const q=project(x,b.south,b,p);c.beginPath();c.moveTo(q.x,p.y);c.lineTo(q.x,p.y+p.h);c.stroke();c.fillText(Math.abs(x).toFixed(0)+"°"+(x<0?"W":"E"),q.x+4,p.y+p.h+24);}for(let y=Math.ceil(b.south/dy)*dy;y<=b.north;y+=dy){const q=project(b.west,y,b,p);c.beginPath();c.moveTo(p.x,q.y);c.lineTo(p.x+p.w,q.y);c.stroke();c.fillText(Math.abs(y).toFixed(0)+"°"+(y<0?"S":"N"),p.x-58,q.y+5);}c.restore();}
 async function loadCoast(){if(coastData)return coastData;const r=await fetch(COAST);if(!r.ok)throw new Error("Coastline request failed");coastData=await r.json();return coastData;}
 function coastlines(c,b,p,col){if(!coastData)return;c.save();c.beginPath();c.rect(p.x,p.y,p.w,p.h);c.clip();c.strokeStyle=col.coast;c.lineWidth=1.4;for(const f of coastData.features){const g=f.geometry;if(!g)continue;const lines=g.type==="LineString"?[g.coordinates]:g.type==="MultiLineString"?g.coordinates:[];for(const line of lines){c.beginPath();line.forEach((v,i)=>{const q=project(v[0],v[1],b,p);if(i)c.lineTo(q.x,q.y);else c.moveTo(q.x,q.y);});c.stroke();}}c.restore();}
-function drawScalarField(c,g,b,p,negative){
-const values=g.flat().map(v=>v.value).filter(Number.isFinite);if(values.length<4)return null;
-let min=Math.min(...values),max=Math.max(...values);if(max-min<0.01)max=min+1;
-const w=Math.max(1,Math.round(p.w)),h=Math.max(1,Math.round(p.h)),tmp=document.createElement("canvas");tmp.width=w;tmp.height=h;
-const tc=tmp.getContext("2d"),img=tc.createImageData(w,h),rows=g.length,cols=g[0].length;
-for(let y=0;y<h;y++)for(let x=0;x<w;x++){
-const gx=x/(w-1)*(cols-1),gy=y/(h-1)*(rows-1),x0=Math.floor(gx),y0=Math.floor(gy),x1=Math.min(cols-1,x0+1),y1=Math.min(rows-1,y0+1),tx=gx-x0,ty=gy-y0;
-const a=g[y0][x0].value,bv=g[y0][x1].value,cv=g[y1][x0].value,dv=g[y1][x1].value;
-if(![a,bv,cv,dv].every(Number.isFinite))continue;
-const top=a+(bv-a)*tx,bot=cv+(dv-cv)*tx,val=top+(bot-top)*ty,t=Math.max(0,Math.min(1,(val-min)/(max-min)));
-let gray=Math.round(242-t*214);if(negative)gray=255-gray;
-const k=(y*w+x)*4;img.data[k]=img.data[k+1]=img.data[k+2]=gray;img.data[k+3]=255;
-}
-tc.putImageData(img,0,0);c.drawImage(tmp,p.x,p.y,p.w,p.h);return{min,max};
-}
+
 function contours(c,g,b,p,interval,col,labels,type){
 const values=g.flat().map(v=>v.value).filter(Number.isFinite);if(values.length<4)return;
 const lo=Math.ceil(Math.min(...values)/interval)*interval,hi=Math.floor(Math.max(...values)/interval)*interval;
@@ -187,7 +161,7 @@ c.fillText(footer,60,h-39);c.textAlign="right";c.fillText("WEFAX STUDIO · FOREC
 }
 function placeholder(){const w=canvas.width,h=canvas.height;ctx.fillStyle="#fff";ctx.fillRect(0,0,w,h);ctx.strokeStyle="#222";ctx.strokeRect(40,40,w-80,h-80);ctx.textAlign="center";ctx.fillStyle="#111";ctx.font="bold 36px Arial";ctx.fillText("WEFAX STUDIO",w/2,h/2-16);ctx.font="18px Arial";ctx.fillText("Select an area and generate a weather chart.",w/2,h/2+22);ctx.textAlign="left";}
 function opts(){return{type:$("type").value,level:$("level").value,size:$("size").value,barbs:$("barbs").checked,contours:$("contours").checked,labels:$("labels").checked,coast:$("coast").checked,negative:$("negative").checked};}
-async function generate(){if(!map){status("Map unavailable. Reload after checking your connection.","error");return;}if(!captureBounds())return;const o=opts(),button=$("generate");button.disabled=true;$("download").disabled=true;$("redraw").disabled=true;status(o.type==="terrain"?"Sampling Copernicus terrain elevations…":"Requesting weather samples…");try{const d=o.type==="terrain"?await fetchTerrain(bounds):await fetchGrid(bounds,Number($("density").value),o.type,o.level);dataCache=d;if(o.type==="terrain")setStaticTime();else fillTimes(d.times);optionsCache=o;const sampleCount=d.grid.length*d.grid.length;status("Received "+sampleCount+" grid samples. Rendering chart…");if(o.coast){try{await loadCoast();}catch(e){console.warn(e);}}render(dataCache,o.type==="terrain"?0:Number($("valid").value),o);$("download").disabled=false;$("redraw").disabled=false;status((o.type==="terrain"?"Terrain map generated":"Chart generated")+" · "+sampleCount+" sample points"+(o.type==="terrain"?" · Copernicus GLO-90":" · "+d.times[$("valid").value]+" UTC")+".","good");}catch(e){console.error(e);status(e.message||"Chart generation failed.","error");}finally{button.disabled=false;}}
+async function generate(){if(!map){status("Map unavailable. Reload after checking your connection.","error");return;}if(!captureBounds())return;const o=opts(),button=$("generate");button.disabled=true;$("download").disabled=true;$("redraw").disabled=true;status("Requesting NCEP GFS 0.25° weather samples…");try{const d=await fetchGrid(bounds,Number($("density").value),o.type,o.level);dataCache=d;fillTimes(d.times);optionsCache=o;const sampleCount=d.grid.length*d.grid.length;status("Received "+sampleCount+" grid samples. Rendering chart…");if(o.coast){try{await loadCoast();}catch(e){console.warn(e);}}render(dataCache,Number($("valid").value),o);$("download").disabled=false;$("redraw").disabled=false;status("Chart generated · "+sampleCount+" GFS samples · "+d.times[$("valid").value]+" UTC.","good");}catch(e){console.error(e);status(e.message||"Chart generation failed.","error");}finally{button.disabled=false;}}
 function redraw(){if(!dataCache)return;const o=opts();if(o.type!==dataCache.type||(o.type!=="surface"&&o.level!==dataCache.level)||Number($("density").value)!==dataCache.size){status("Product, pressure level, or grid sampling changed. Generate again to request matching data.");return;}optionsCache=o;render(dataCache,Number($("valid").value),o);$("download").disabled=false;status("Redrawn from cached GFS samples.","good");}
 function download(){if(!dataCache)return;const a=document.createElement("a"),stamp=$("valid").selectedOptions[0].textContent.replace(/[^0-9A-Za-z]+/g,"-");a.download="wefax-"+(dataCache.type==="surface"?"surface":"height-"+dataCache.level+"mb")+"-"+stamp+".png";a.href=canvas.toDataURL("image/png");a.click();}
 $("capture").addEventListener("click",captureBounds);$("capture2").addEventListener("click",captureBounds);$("reset").addEventListener("click",()=>map&&map.setView([35,-100],4));$("generate").addEventListener("click",generate);$("redraw").addEventListener("click",redraw);$("download").addEventListener("click",download);$("valid").addEventListener("change",redraw);$("type").addEventListener("change",()=>{$("levelBox").classList.toggle("hidden",$("type").value==="surface");$("barbs").checked=true;});["barbs","contours","labels","coast","negative","size"].forEach(id=>$(id).addEventListener("change",redraw));
