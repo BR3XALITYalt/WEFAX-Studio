@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Generate monochrome synoptic weather charts in the style of radio facsimile transmissions.">
+<title>WEFAX Studio</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+<style>
+:root{font-family:Arial,Helvetica,sans-serif;color:#151515;background:#fff;color-scheme:light}
+*{box-sizing:border-box}body{margin:0;min-height:100vh}button,input,select{font:inherit}
+header{height:52px;border-bottom:1px solid #ccc;display:flex;align-items:center;justify-content:space-between;padding:0 16px}
+.brand{font-weight:800;letter-spacing:.13em;font-size:14px}.meta{font-size:10px;letter-spacing:.1em;color:#555}
+.layout{display:grid;grid-template-columns:310px minmax(0,1fr);min-height:calc(100vh - 52px)}
+aside{padding:15px;border-right:1px solid #ccc;overflow:auto}.section{padding-bottom:14px;margin-bottom:14px;border-bottom:1px solid #ddd}
+h2{font-size:11px;letter-spacing:.11em;text-transform:uppercase;margin:0 0 12px}.field{margin-bottom:11px}
+label{display:block;font-size:11px;font-weight:700;margin-bottom:5px}
+select,button{width:100%;min-height:35px;border:1px solid #888;background:#fff;color:#111;border-radius:3px;padding:7px}
+button{cursor:pointer}button:hover{background:#eee}button:disabled{opacity:.5;cursor:wait}
+button.primary{background:#171717;color:white;border-color:#171717;font-weight:700}.row{display:flex;gap:7px}.row>*{flex:1}
+.hint,.note{font-size:10px;line-height:1.45;color:#555;margin:5px 0 0}.check{display:flex;gap:8px;align-items:center;margin:9px 0;font-size:11px}.check input{margin:0}
+.bounds{font:10px/1.6 Consolas,monospace;color:#555;white-space:pre-line}
+main{min-width:0;display:grid;grid-template-rows:minmax(260px,40vh) minmax(380px,1fr)}
+.map-wrap{position:relative;min-height:260px;border-bottom:1px solid #ccc}#map{position:absolute;inset:0;background:#eee}
+.map-label{position:absolute;z-index:500;top:10px;left:10px;background:#fffE;border:1px solid #aaa;padding:7px;font-size:10px;pointer-events:none}
+.map-button{position:absolute;z-index:500;bottom:10px;right:10px;width:auto;background:#fff}
+.preview{padding:12px 16px 16px;display:flex;flex-direction:column;min-height:0}
+.preview-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:9px}
+.preview-title{font-size:11px;font-weight:800;letter-spacing:.12em}.preview-actions{display:flex;gap:7px}.preview-actions button{width:auto;min-height:30px;font-size:11px;padding:5px 9px}
+.canvas-wrap{flex:1;min-height:0;overflow:auto;display:flex;align-items:center;justify-content:center;background:#e8e8e8;border:1px solid #ccc}
+canvas{display:block;max-width:100%;max-height:100%;width:auto;height:auto;background:white}
+.status{font-size:10px;line-height:1.45;color:#555;background:#f5f5f5;border:1px solid #ccc;padding:8px;margin-top:9px;min-height:32px}
+.status.error{color:#8b1717;background:#fff8f8;border-color:#d7aaaa}.status.good{color:#20592d}
+.hidden{display:none!important}
+@media(max-width:800px){.layout{grid-template-columns:270px minmax(0,1fr)}main{grid-template-rows:290px minmax(380px,1fr)}}
+@media(max-width:650px){header{height:46px}.meta{display:none}.layout{display:flex;flex-direction:column;min-height:calc(100vh - 46px)}aside{border-right:0;border-bottom:1px solid #ccc;overflow:visible}main{display:flex;flex-direction:column}.map-wrap{height:290px;flex:none}.preview{min-height:480px}.canvas-wrap{min-height:300px}}
+</style>
+</head>
+<body>
+<header><div class="brand">WEFAX STUDIO</div><div class="meta">SYNOPTIC CHART GENERATOR · BROWSER EDITION</div></header>
+<div class="layout">
+<aside>
+<section class="section">
+<h2>01 · Geographic area</h2>
+<div class="field"><div class="bounds" id="bounds">Move and zoom the map, then capture its visible area.</div><p class="hint">The map bounds define the chart extent. Zoom out for synoptic coverage or in for a regional chart.</p></div>
+<div class="row"><button id="capture" type="button">Use map view</button><button id="reset" type="button">Reset map</button></div>
+</section>
+<section class="section">
+<h2>02 · Chart configuration</h2>
+<div class="field"><label for="type">Chart type</label><select id="type"><option value="wind">Upper-air wind analysis</option><option value="height">Geopotential height analysis</option><option value="surface">Surface pressure analysis</option></select></div>
+<div class="field" id="levelBox"><label for="level">Pressure level</label><select id="level"><option>850</option><option>700</option><option selected>500</option><option>300</option></select><p class="hint">Geopotential height is the altitude of a pressure surface, not terrain elevation.</p></div>
+<div class="field"><label for="density">Sample grid</label><select id="density"><option value="9">9 × 9 · Fast</option><option value="13" selected>13 × 13 · Balanced</option><option value="17">17 × 17 · Detailed</option></select></div>
+<div class="field"><label for="valid">Forecast valid time</label><select id="valid" disabled><option>Generate data first</option></select></div>
+<div class="field"><label for="size">Image dimensions</label><select id="size"><option value="1200">1200 × 900</option><option value="1600" selected>1600 × 1200</option><option value="2400">2400 × 1800</option></select></div>
+</section>
+<section class="section">
+<h2>03 · Chart layers</h2>
+<div class="check"><input id="barbs" type="checkbox" checked><label for="barbs">Wind barbs</label></div>
+<div class="check"><input id="contours" type="checkbox" checked><label for="contours">Height / pressure contours</label></div>
+<div class="check"><input id="coast" type="checkbox" checked><label for="coast">Coastlines</label></div>
+<div class="check"><input id="negative" type="checkbox"><label for="negative">Negative fax (white on black)</label></div>
+<p class="hint">Wind barbs use knots: pennant = 50 kt, full barb = 10 kt, half barb = 5 kt.</p>
+</section>
+<section class="section">
+<h2>04 · Generate</h2>
+<button id="generate" class="primary">Generate weather chart</button>
+<div id="status" class="status" role="status" aria-live="polite">Ready. Choose an area and generate a chart.</div>
+</section>
+<p class="note">Forecast data: Open-Meteo. Coastlines: Natural Earth. Forecast visualizations are not official analyses, warnings, or navigation products.</p>
+</aside>
+<main>
+<section class="map-wrap" aria-label="Map area selector"><div id="map"></div><div class="map-label">PAN + ZOOM TO SELECT CHART EXTENT</div><button class="map-button" id="capture2">Use visible map area</button></section>
+<section class="preview">
+<div class="preview-head"><div class="preview-title">CHART OUTPUT</div><div class="preview-actions"><button id="download" disabled>Download PNG</button><button id="redraw" disabled>Redraw layers</button></div></div>
+<div class="canvas-wrap"><canvas id="chart" width="1600" height="1200" aria-label="Generated meteorological chart"></canvas></div>
+</section>
+</main>
+</div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<script>
+(function(){
+"use strict";
+const API="https://api.open-meteo.com/v1/forecast";
+const COAST="https://cdn.jsdelivr.net/gh/nvkelso/natural-earth-vector@master/geojson/ne_110m_coastline.geojson";
+const $=id=>document.getElementById(id),canvas=$("chart"),ctx=canvas.getContext("2d");
+let map=null,bounds=null,dataCache=null,coastData=null,optionsCache=null;
+function status(message,kind){const n=$("status");n.textContent=message;n.className="status"+(kind?" "+kind:"");}
+function getBounds(){const b=map.getBounds();return{north:Math.min(80,b.getNorth()),south:Math.max(-80,b.getSouth()),west:b.getWest(),east:b.getEast()};}
+function showBounds(){if(!map)return;const b=getBounds();$("bounds").textContent="N "+b.north.toFixed(2)+"°  S "+b.south.toFixed(2)+"°\nW "+b.west.toFixed(2)+"°  E "+b.east.toFixed(2)+"°";}
+function captureBounds(){const b=getBounds();if(b.north-b.south<.15||b.east-b.west<.15||b.east-b.west>180){status("Area is too small or crosses the antimeridian. Adjust the map view.","error");return false;}bounds=b;showBounds();status("Chart area selected.","good");return true;}
+function initMap(){if(!window.L){status("Leaflet could not load. Check your internet connection.","error");return;}map=L.map("map",{worldCopyJump:true}).setView([35,-100],4);L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:18,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'}).addTo(map);map.on("moveend",showBounds);map.whenReady(()=>{showBounds();setTimeout(()=>map.invalidateSize(),100);});}
+function samples(b,n){const a=[];for(let r=0;r<n;r++)for(let c=0;c<n;c++)a.push({row:r,col:c,lat:b.north-(b.north-b.south)*r/(n-1),lon:b.west+(b.east-b.west)*c/(n-1)});return a;}
+function variables(type,level){if(type==="surface")return["pressure_msl","wind_speed_10m","wind_direction_10m"];return["wind_speed_"+level+"hPa","wind_direction_"+level+"hPa","geopotential_height_"+level+"hPa"];}
+async function fetchGrid(b,n,type,level){
+const pts=samples(b,n),vars=variables(type,level),url=new URL(API);
+url.searchParams.set("latitude",pts.map(p=>p.lat.toFixed(3)).join(","));
+url.searchParams.set("longitude",pts.map(p=>p.lon.toFixed(3)).join(","));
+url.searchParams.set("hourly",vars.join(","));url.searchParams.set("forecast_hours","48");
+url.searchParams.set("wind_speed_unit","kn");url.searchParams.set("timezone","UTC");
+const response=await fetch(url);if(!response.ok){let why="";try{why=(await response.json()).reason||"";}catch(e){}throw new Error("Open-Meteo HTTP "+response.status+(why?": "+why:""));}
+const raw=await response.json(),locations=Array.isArray(raw)?raw:[raw];
+if(locations.length!==pts.length)throw new Error("Expected "+pts.length+" grid locations, received "+locations.length+".");
+const first=locations[0].hourly;if(!first||!first.time)throw new Error("The API returned no hourly forecast.");
+const speedKey=type==="surface"?"wind_speed_10m":"wind_speed_"+level+"hPa";
+const dirKey=type==="surface"?"wind_direction_10m":"wind_direction_"+level+"hPa";
+const scalarKey=type==="surface"?"pressure_msl":"geopotential_height_"+level+"hPa";
+const grid=Array.from({length:n},()=>Array(n));
+pts.forEach((p,i)=>{const h=locations[i].hourly||{};grid[p.row][p.col]={lat:p.lat,lon:p.lon,speed:h[speedKey]||[],direction:h[dirKey]||[],scalar:h[scalarKey]||[]};});
+return{grid,times:first.time,bounds:b,size:n,type:type,level:level};
+}
+function fillTimes(times){const s=$("valid");s.replaceChildren();times.forEach((t,i)=>{const o=document.createElement("option");o.value=i;o.textContent=t.replace("T"," ")+" UTC";s.appendChild(o);});s.disabled=false;s.value=Math.min(6,times.length-1);}
+function atTime(d,i){return d.grid.map(row=>row.map(p=>({lat:p.lat,lon:p.lon,speed:p.speed[i],direction:p.direction[i],value:p.scalar[i]})));}
+function project(lon,lat,b,p){return{x:p.x+(lon-b.west)/(b.east-b.west)*p.w,y:p.y+(b.north-lat)/(b.north-b.south)*p.h};}
+function niceStep(v){const power=Math.pow(10,Math.floor(Math.log10(Math.max(v,.0001)))),n=v/power;return(n<1.5?1:n<3.5?2:n<7.5?5:10)*power;}
+function graticule(c,b,p,col){const dx=niceStep((b.east-b.west)/7),dy=niceStep((b.north-b.south)/6);c.save();c.strokeStyle=col.grid;c.fillStyle=col.muted;c.lineWidth=1;c.setLineDash([5,7]);c.font="17px Arial";for(let x=Math.ceil(b.west/dx)*dx;x<=b.east;x+=dx){const q=project(x,b.south,b,p);c.beginPath();c.moveTo(q.x,p.y);c.lineTo(q.x,p.y+p.h);c.stroke();c.fillText(Math.abs(x).toFixed(0)+"°"+(x<0?"W":"E"),q.x+4,p.y+p.h+24);}for(let y=Math.ceil(b.south/dy)*dy;y<=b.north;y+=dy){const q=project(b.west,y,b,p);c.beginPath();c.moveTo(p.x,q.y);c.lineTo(p.x+p.w,q.y);c.stroke();c.fillText(Math.abs(y).toFixed(0)+"°"+(y<0?"S":"N"),p.x-58,q.y+5);}c.restore();}
+async function loadCoast(){if(coastData)return coastData;const r=await fetch(COAST);if(!r.ok)throw new Error("Coastline request failed");coastData=await r.json();return coastData;}
+function coastlines(c,b,p,col){if(!coastData)return;c.save();c.beginPath();c.rect(p.x,p.y,p.w,p.h);c.clip();c.strokeStyle=col.coast;c.lineWidth=1.4;for(const f of coastData.features){const g=f.geometry;if(!g)continue;const lines=g.type==="LineString"?[g.coordinates]:g.type==="MultiLineString"?g.coordinates:[];for(const line of lines){c.beginPath();line.forEach((v,i)=>{const q=project(v[0],v[1],b,p);if(i)c.lineTo(q.x,q.y);else c.moveTo(q.x,q.y);});c.stroke();}}c.restore();}
+function contours(c,g,b,p,interval,col){const values=g.flat().map(x=>x.value).filter(Number.isFinite);if(values.length<4)return;const lo=Math.ceil(Math.min(...values)/interval)*interval,hi=Math.floor(Math.max(...values)/interval)*interval;c.save();c.strokeStyle=col.line;c.lineWidth=2;c.lineCap="round";for(let z=lo;z<=hi;z+=interval){for(let r=0;r<g.length-1;r++)for(let k=0;k<g[r].length-1;k++){const a=[g[r][k],g[r][k+1],g[r+1][k+1],g[r+1][k]],edges=[[0,1],[1,2],[2,3],[3,0]],hit=[];if(a.some(v=>!Number.isFinite(v.value)))continue;edges.forEach(e=>{const u=a[e[0]],v=a[e[1]];if((u.value<z&&v.value>=z)||(v.value<z&&u.value>=z)){const t=(z-u.value)/(v.value-u.value);hit.push(project(u.lon+(v.lon-u.lon)*t,u.lat+(v.lat-u.lat)*t,b,p));}});if(hit.length===2){c.beginPath();c.moveTo(hit[0].x,hit[0].y);c.lineTo(hit[1].x,hit[1].y);c.stroke();}}}c.restore();}
+function windBarb(c,x,y,speed,direction,col){if(!Number.isFinite(speed)||!Number.isFinite(direction))return;let units=Math.round(speed/5)*5;if(units<5)return;const a=direction*Math.PI/180,ux=Math.sin(a),uy=-Math.cos(a),px=Math.cos(a),py=Math.sin(a),length=34;c.save();c.strokeStyle=col.wind;c.fillStyle=col.wind;c.lineWidth=2;c.beginPath();c.moveTo(x,y);c.lineTo(x+ux*length,y+uy*length);c.stroke();let pos=length,remaining=units;while(remaining>=50){const bx=x+ux*pos,by=y+uy*pos;c.beginPath();c.moveTo(bx,by);c.lineTo(bx-ux*10+px*11,by-uy*10+py*11);c.lineTo(bx-ux*20,by-uy*20);c.closePath();c.fill();pos-=11;remaining-=50;}while(remaining>=10){const bx=x+ux*pos,by=y+uy*pos;c.beginPath();c.moveTo(bx,by);c.lineTo(bx-ux*11+px*10,by-uy*11+py*10);c.stroke();pos-=6;remaining-=10;}if(remaining>=5){const bx=x+ux*pos,by=y+uy*pos;c.beginPath();c.moveTo(bx,by);c.lineTo(bx-ux*7+px*6,by-uy*7+py*6);c.stroke();}c.restore();}
+function render(d,index,o){const w=Number(o.size),h=Math.round(w*.75);canvas.width=w;canvas.height=h;const c=ctx,b=d.bounds,p={x:105,y:120,w:w-210,h:h-230};const col=o.negative?{paper:"#080808",text:"#fff",muted:"#ccc",grid:"#333",coast:"#eee",line:"#fff",wind:"#fff"}:{paper:"#fff",text:"#111",muted:"#555",grid:"#ddd",coast:"#111",line:"#111",wind:"#111"};c.fillStyle=col.paper;c.fillRect(0,0,w,h);c.strokeStyle=col.text;c.lineWidth=2;c.strokeRect(45,35,w-90,h-70);const title=o.type==="surface"?"SURFACE PRESSURE ANALYSIS":o.type==="height"?o.level+" hPa GEOPOTENTIAL HEIGHT ANALYSIS":o.level+" hPa UPPER-AIR WIND ANALYSIS";c.fillStyle=col.text;c.font="bold 30px Arial";c.fillText(title,75,75);c.font="16px Arial";c.fillText("VALID: "+d.times[index].replace("T"," ")+" UTC    ·    OPEN-METEO FORECAST",77,102);graticule(c,b,p,col);const g=atTime(d,index);if(o.coast&&coastData)coastlines(c,b,p,col);if(o.contours)contours(c,g,b,p,o.type==="surface"?4:(Number(o.level)>=700?30:60),col);if(o.barbs&&o.type!=="height"||o.barbs&&o.type==="height"){g.forEach(row=>row.forEach(v=>{const q=project(v.lon,v.lat,b,p);windBarb(c,q.x,q.y,v.speed,v.direction,col);}));}c.strokeStyle=col.text;c.lineWidth=2;c.strokeRect(p.x,p.y,p.w,p.h);c.font="13px Arial";c.fillStyle=col.muted;c.fillText((o.type==="surface"?"MSLP ISOBARS · hPa":"GEOPOTENTIAL HEIGHT CONTOURS · m")+"    ·    WIND BARBS · knots",75,h-53);c.textAlign="right";c.fillText("WEFAX STUDIO · FORECAST VISUALIZATION",w-75,h-53);c.textAlign="left";}
+function placeholder(){const w=canvas.width,h=canvas.height;ctx.fillStyle="#fff";ctx.fillRect(0,0,w,h);ctx.strokeStyle="#222";ctx.strokeRect(40,40,w-80,h-80);ctx.textAlign="center";ctx.fillStyle="#111";ctx.font="bold 36px Arial";ctx.fillText("WEFAX STUDIO",w/2,h/2-16);ctx.font="18px Arial";ctx.fillText("Select an area and generate a weather chart.",w/2,h/2+22);ctx.textAlign="left";}
+function opts(){return{type:$("type").value,level:$("level").value,size:$("size").value,barbs:$("barbs").checked,contours:$("contours").checked,coast:$("coast").checked,negative:$("negative").checked};}
+async function generate(){if(!map){status("Map unavailable. Reload after checking your connection.","error");return;}if(!captureBounds())return;const o=opts(),button=$("generate");button.disabled=true;$("download").disabled=true;$("redraw").disabled=true;status("Requesting weather samples…");try{const d=await fetchGrid(bounds,Number($("density").value),o.type,o.level);dataCache=Object.assign(d,{bounds:bounds});fillTimes(d.times);optionsCache=o;status("Received "+d.grid.length*d.grid.length+" samples. Rendering chart…");if(o.coast){try{await loadCoast();}catch(e){console.warn(e);}}render(dataCache,Number($("valid").value),o);$("download").disabled=false;$("redraw").disabled=false;status("Chart generated · "+d.grid.length*d.grid.length+" sample points · "+d.times[$("valid").value]+" UTC.","good");}catch(e){console.error(e);status(e.message||"Chart generation failed.","error");}finally{button.disabled=false;}}
+function redraw(){if(!dataCache)return;const o=opts();if(o.type!==dataCache.type||o.level!==dataCache.level||Number($("density").value)!==dataCache.size){status("Chart type, pressure level, or grid density changed. Generate again to request matching data.");return;}optionsCache=o;render(dataCache,Number($("valid").value),o);$("download").disabled=false;status("Redrawn using cached weather data.","good");}
+function download(){if(!dataCache)return;const a=document.createElement("a"),stamp=$("valid").selectedOptions[0].textContent.replace(/[^0-9A-Za-z]+/g,"-");a.download="wefax-"+$("type").value+"-"+$("level").value+"hPa-"+stamp+".png";a.href=canvas.toDataURL("image/png");a.click();}
+$("capture").addEventListener("click",captureBounds);$("capture2").addEventListener("click",captureBounds);$("reset").addEventListener("click",()=>map&&map.setView([35,-100],4));$("generate").addEventListener("click",generate);$("redraw").addEventListener("click",redraw);$("download").addEventListener("click",download);$("valid").addEventListener("change",redraw);$("type").addEventListener("change",()=>$("levelBox").classList.toggle("hidden",$("type").value==="surface"));["barbs","contours","coast","negative","size"].forEach(id=>$(id).addEventListener("change",redraw));
+placeholder();initMap();
+})();
+</script>
+</body>
+</html>
