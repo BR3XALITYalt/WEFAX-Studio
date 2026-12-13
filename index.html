@@ -106,21 +106,26 @@ chunk.forEach((p,i)=>{grid[p.row][p.col]={lat:p.lat,lon:p.lon,value:result.eleva
 return{grid,times:[],bounds:b,size:n,type:"terrain",level:null};
 }
 async function fetchGrid(b,n,type,level){
-const pts=samples(b,n),vars=variables(type,level),url=new URL(API);
-url.searchParams.set("latitude",pts.map(p=>p.lat.toFixed(3)).join(","));
-url.searchParams.set("longitude",pts.map(p=>p.lon.toFixed(3)).join(","));
+const pts=samples(b,n),vars=variables(type,level),speedKey=type==="surface"?"wind_speed_10m":"wind_speed_"+level+"hPa",dirKey=type==="surface"?"wind_direction_10m":"wind_direction_"+level+"hPa",scalarKey=type==="surface"?"pressure_msl":"geopotential_height_"+level+"hPa";
+const grid=Array.from({length:n},()=>Array(n)),batches=[];
+for(let start=0;start<pts.length;start+=100)batches.push({start,points:pts.slice(start,start+100)});
+let times=null;
+for(let start=0;start<batches.length;start+=4){
+await Promise.all(batches.slice(start,start+4).map(async batch=>{
+const url=new URL(API),chunk=batch.points;
+url.searchParams.set("latitude",chunk.map(p=>p.lat.toFixed(3)).join(","));
+url.searchParams.set("longitude",chunk.map(p=>p.lon.toFixed(3)).join(","));
 url.searchParams.set("hourly",vars.join(","));url.searchParams.set("forecast_hours","48");
 url.searchParams.set("wind_speed_unit","kn");url.searchParams.set("timezone","UTC");
 const response=await fetch(url);if(!response.ok){let why="";try{why=(await response.json()).reason||"";}catch(e){}throw new Error("Open-Meteo HTTP "+response.status+(why?": "+why:""));}
 const raw=await response.json(),locations=Array.isArray(raw)?raw:[raw];
-if(locations.length!==pts.length)throw new Error("Expected "+pts.length+" grid locations, received "+locations.length+".");
-const first=locations[0].hourly;if(!first||!first.time)throw new Error("The API returned no hourly forecast.");
-const speedKey=type==="surface"?"wind_speed_10m":"wind_speed_"+level+"hPa";
-const dirKey=type==="surface"?"wind_direction_10m":"wind_direction_"+level+"hPa";
-const scalarKey=type==="surface"?"pressure_msl":"geopotential_height_"+level+"hPa";
-const grid=Array.from({length:n},()=>Array(n));
-pts.forEach((p,i)=>{const h=locations[i].hourly||{};grid[p.row][p.col]={lat:p.lat,lon:p.lon,speed:h[speedKey]||[],direction:h[dirKey]||[],scalar:h[scalarKey]||[]};});
-return{grid,times:first.time,bounds:b,size:n,type:type,level:level};
+if(locations.length!==chunk.length)throw new Error("Expected "+chunk.length+" weather locations, received "+locations.length+".");
+if(!locations[0].hourly||!locations[0].hourly.time)throw new Error("The API returned no hourly forecast.");
+if(!times)times=locations[0].hourly.time;
+chunk.forEach((p,i)=>{const h=locations[i].hourly||{};grid[p.row][p.col]={lat:p.lat,lon:p.lon,speed:h[speedKey]||[],direction:h[dirKey]||[],scalar:h[scalarKey]||[]};});
+}));
+}
+return{grid,times,bounds:b,size:n,type:type,level:level};
 }
 function fillTimes(times){const s=$("valid");s.replaceChildren();times.forEach((t,i)=>{const o=document.createElement("option");o.value=i;o.textContent=t.replace("T"," ")+" UTC";s.appendChild(o);});s.disabled=false;s.value=Math.min(6,times.length-1);}
 function setStaticTime(){const s=$("valid");s.replaceChildren();const o=document.createElement("option");o.textContent="Static terrain dataset";o.value="0";s.appendChild(o);s.disabled=true;}
