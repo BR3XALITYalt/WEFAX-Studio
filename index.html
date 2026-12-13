@@ -47,20 +47,19 @@ canvas{display:block;max-width:100%;max-height:100%;width:auto;height:auto;backg
 </section>
 <section class="section">
 <h2>02 · Chart configuration</h2>
-<div class="field"><label for="type">Chart type</label><select id="type"><option value="height" selected>Geopotential height map</option><option value="wind">Upper-air wind analysis</option><option value="surface">Surface pressure analysis</option><option value="terrain">Terrain elevation map</option></select></div>
+<div class="field"><label for="type">Chart type</label><select id="type"><option value="height" selected>500 mb height + wind</option><option value="surface">Surface pressure + wind</option></select></div>
 <div class="field" id="levelBox"><label for="level">Pressure level</label><select id="level"><option>850</option><option>700</option><option selected>500</option><option>300</option></select><p class="hint">Geopotential height is the altitude of a pressure surface, not terrain elevation.</p></div>
-<div class="field"><label for="density">Weather sample grid</label><select id="density"><option value="9">9 × 9 · Fast</option><option value="13">13 × 13 · Balanced</option><option value="17" selected>17 × 17 · Detailed</option><option value="25">25 × 25 · Fine</option></select><p class="hint">Terrain maps use a separate 33 × 33 elevation sample grid.</p></div>
+<div class="field"><label for="density">Weather sample grid</label><select id="density"><option value="25">25 × 25 · Quick</option><option value="41" selected>41 × 41 · Normal</option><option value="61">61 × 61 · Fine</option></select><p class="hint">Uses one fixed GFS 0.25° model and nearest grid-cell selection.</p></div>
 <div class="field"><label for="valid">Forecast valid time</label><select id="valid" disabled><option>Generate data first</option></select></div>
 <div class="field"><label for="size">Image dimensions</label><select id="size"><option value="1200">1200 × 900</option><option value="1600" selected>1600 × 1200</option><option value="2400">2400 × 1800</option></select></div>
 </section>
 <section class="section">
 <h2>03 · Chart layers</h2>
-<div class="check"><input id="shading" type="checkbox" checked><label for="shading">Grayscale height field</label></div>
 <div class="check"><input id="barbs" type="checkbox"><label for="barbs">Wind barbs</label></div>
 <div class="check"><input id="contours" type="checkbox" checked><label for="contours">Height / pressure contours</label></div>
 <div class="check"><input id="coast" type="checkbox" checked><label for="coast">Coastlines</label></div>
 <div class="check"><input id="negative" type="checkbox"><label for="negative">Negative fax (white on black)</label></div>
-<p class="hint">Height maps shade the actual geopotential-height or terrain-elevation field in grayscale. Wind barbs use knots: pennant = 50 kt, full barb = 10 kt, half barb = 5 kt.</p>
+<p class="hint">500 mb radiofax convention: 60 m height contours, highlighted 5640 m contour, and wind barbs at 30 kt and above.</p>
 </section>
 <section class="section">
 <h2>04 · Generate</h2>
@@ -116,7 +115,7 @@ const url=new URL(API),chunk=batch.points;
 url.searchParams.set("latitude",chunk.map(p=>p.lat.toFixed(3)).join(","));
 url.searchParams.set("longitude",chunk.map(p=>p.lon.toFixed(3)).join(","));
 url.searchParams.set("hourly",vars.join(","));url.searchParams.set("forecast_hours","48");
-url.searchParams.set("wind_speed_unit","kn");url.searchParams.set("timezone","UTC");
+url.searchParams.set("wind_speed_unit","kn");url.searchParams.set("timezone","UTC");url.searchParams.set("models","ncep_gfs025");url.searchParams.set("cell_selection","nearest");url.searchParams.set("elevation","nan");
 const response=await fetch(url);if(!response.ok){let why="";try{why=(await response.json()).reason||"";}catch(e){}throw new Error("Open-Meteo HTTP "+response.status+(why?": "+why:""));}
 const raw=await response.json(),locations=Array.isArray(raw)?raw:[raw];
 if(locations.length!==chunk.length)throw new Error("Expected "+chunk.length+" weather locations, received "+locations.length+".");
@@ -130,7 +129,8 @@ return{grid,times,bounds:b,size:n,type:type,level:level};
 function fillTimes(times){const s=$("valid");s.replaceChildren();times.forEach((t,i)=>{const o=document.createElement("option");o.value=i;o.textContent=t.replace("T"," ")+" UTC";s.appendChild(o);});s.disabled=false;s.value=Math.min(6,times.length-1);}
 function setStaticTime(){const s=$("valid");s.replaceChildren();const o=document.createElement("option");o.textContent="Static terrain dataset";o.value="0";s.appendChild(o);s.disabled=true;}
 function atTime(d,i){if(d.type==="terrain")return d.grid.map(row=>row.map(p=>({lat:p.lat,lon:p.lon,speed:null,direction:null,value:p.value})));return d.grid.map(row=>row.map(p=>({lat:p.lat,lon:p.lon,speed:p.speed[i],direction:p.direction[i],value:p.scalar[i]})));}
-function project(lon,lat,b,p){return{x:p.x+(lon-b.west)/(b.east-b.west)*p.w,y:p.y+(b.north-lat)/(b.north-b.south)*p.h};}
+function mercY(lat){const r=Math.max(-85,Math.min(85,lat))*Math.PI/180;return Math.log(Math.tan(Math.PI/4+r/2));}
+function project(lon,lat,b,p){const top=mercY(b.north),bottom=mercY(b.south);return{x:p.x+(lon-b.west)/(b.east-b.west)*p.w,y:p.y+(top-mercY(lat))/(top-bottom)*p.h};}
 function niceStep(v){const power=Math.pow(10,Math.floor(Math.log10(Math.max(v,.0001)))),n=v/power;return(n<1.5?1:n<3.5?2:n<7.5?5:10)*power;}
 function graticule(c,b,p,col){const dx=niceStep((b.east-b.west)/7),dy=niceStep((b.north-b.south)/6);c.save();c.strokeStyle=col.grid;c.fillStyle=col.muted;c.lineWidth=1;c.setLineDash([5,7]);c.font="17px Arial";for(let x=Math.ceil(b.west/dx)*dx;x<=b.east;x+=dx){const q=project(x,b.south,b,p);c.beginPath();c.moveTo(q.x,p.y);c.lineTo(q.x,p.y+p.h);c.stroke();c.fillText(Math.abs(x).toFixed(0)+"°"+(x<0?"W":"E"),q.x+4,p.y+p.h+24);}for(let y=Math.ceil(b.south/dy)*dy;y<=b.north;y+=dy){const q=project(b.west,y,b,p);c.beginPath();c.moveTo(p.x,q.y);c.lineTo(p.x+p.w,q.y);c.stroke();c.fillText(Math.abs(y).toFixed(0)+"°"+(y<0?"S":"N"),p.x-58,q.y+5);}c.restore();}
 async function loadCoast(){if(coastData)return coastData;const r=await fetch(COAST);if(!r.ok)throw new Error("Coastline request failed");coastData=await r.json();return coastData;}
@@ -150,39 +150,47 @@ const k=(y*w+x)*4;img.data[k]=img.data[k+1]=img.data[k+2]=gray;img.data[k+3]=255
 }
 tc.putImageData(img,0,0);c.drawImage(tmp,p.x,p.y,p.w,p.h);return{min,max};
 }
-function contours(c,g,b,p,interval,col){const values=g.flat().map(x=>x.value).filter(Number.isFinite);if(values.length<4)return;const lo=Math.ceil(Math.min(...values)/interval)*interval,hi=Math.floor(Math.max(...values)/interval)*interval;c.save();c.strokeStyle=col.line;c.lineWidth=2;c.lineCap="round";for(let z=lo;z<=hi;z+=interval){for(let r=0;r<g.length-1;r++)for(let k=0;k<g[r].length-1;k++){const a=[g[r][k],g[r][k+1],g[r+1][k+1],g[r+1][k]],edges=[[0,1],[1,2],[2,3],[3,0]],hit=[];if(a.some(v=>!Number.isFinite(v.value)))continue;edges.forEach(e=>{const u=a[e[0]],v=a[e[1]];if((u.value<z&&v.value>=z)||(v.value<z&&u.value>=z)){const t=(z-u.value)/(v.value-u.value);hit.push(project(u.lon+(v.lon-u.lon)*t,u.lat+(v.lat-u.lat)*t,b,p));}});if(hit.length===2){c.beginPath();c.strokeStyle=col.paper==="#fff"?"#fff":"#000";c.lineWidth=3.5;c.moveTo(hit[0].x,hit[0].y);c.lineTo(hit[1].x,hit[1].y);c.stroke();c.beginPath();c.strokeStyle=col.paper==="#fff"?"#111":"#fff";c.lineWidth=1.35;c.moveTo(hit[0].x,hit[0].y);c.lineTo(hit[1].x,hit[1].y);c.stroke();}}}c.restore();}
-function windBarb(c,x,y,speed,direction,col){if(!Number.isFinite(speed)||!Number.isFinite(direction))return;let units=Math.round(speed/5)*5;if(units<5)return;const a=direction*Math.PI/180,ux=Math.sin(a),uy=-Math.cos(a),px=Math.cos(a),py=Math.sin(a),length=34;c.save();c.strokeStyle=col.wind;c.fillStyle=col.wind;c.lineWidth=2;c.beginPath();c.moveTo(x,y);c.lineTo(x+ux*length,y+uy*length);c.stroke();let pos=length,remaining=units;while(remaining>=50){const bx=x+ux*pos,by=y+uy*pos;c.beginPath();c.moveTo(bx,by);c.lineTo(bx-ux*10+px*11,by-uy*10+py*11);c.lineTo(bx-ux*20,by-uy*20);c.closePath();c.fill();pos-=11;remaining-=50;}while(remaining>=10){const bx=x+ux*pos,by=y+uy*pos;c.beginPath();c.moveTo(bx,by);c.lineTo(bx-ux*11+px*10,by-uy*11+py*10);c.stroke();pos-=6;remaining-=10;}if(remaining>=5){const bx=x+ux*pos,by=y+uy*pos;c.beginPath();c.moveTo(bx,by);c.lineTo(bx-ux*7+px*6,by-uy*7+py*6);c.stroke();}c.restore();}
+function contours(c,g,b,p,interval,col,labels,type){
+const values=g.flat().map(v=>v.value).filter(Number.isFinite);if(values.length<4)return;
+const lo=Math.ceil(Math.min(...values)/interval)*interval,hi=Math.floor(Math.max(...values)/interval)*interval;
+for(let z=lo;z<=hi;z+=interval){
+c.save();c.strokeStyle=col.line;c.lineWidth=type==="height"&&z===5640?3:1.4;c.lineCap="round";
+let labelPlaced=false;
+for(let r=0;r<g.length-1;r++)for(let k=0;k<g[r].length-1;k++){
+const a=[g[r][k],g[r][k+1],g[r+1][k+1],g[r+1][k]],edges=[[0,1],[1,2],[2,3],[3,0]],hit=[];
+if(a.some(v=>!Number.isFinite(v.value)))continue;
+for(const e of edges){const u=a[e[0]],v=a[e[1]];if((u.value<z&&v.value>=z)||(v.value<z&&u.value>=z)){const t=(z-u.value)/(v.value-u.value);hit.push({lon:u.lon+(v.lon-u.lon)*t,lat:u.lat+(v.lat-u.lat)*t});}}
+if(hit.length===2){
+const p1=project(hit[0].lon,hit[0].lat,b,p),p2=project(hit[1].lon,hit[1].lat,b,p);
+c.beginPath();c.moveTo(p1.x,p1.y);c.lineTo(p2.x,p2.y);c.stroke();
+if(labels&&!labelPlaced&&Math.hypot(p2.x-p1.x,p2.y-p1.y)>32){const text=type==="surface"?String(Math.round(z)):String(Math.round(z/10)),x=(p1.x+p2.x)/2,y=(p1.y+p2.y)/2;c.save();c.font="bold 13px Arial";c.textAlign="center";c.textBaseline="middle";c.lineWidth=5;c.strokeStyle=col.paper;c.strokeText(text,x,y);c.fillStyle=col.line;c.fillText(text,x,y);c.restore();labelPlaced=true;}
+}
+}
+c.restore();
+}
+}
+function windBarb(c,x,y,speed,direction,col){if(!Number.isFinite(speed)||!Number.isFinite(direction)||speed<30)return;let units=Math.round(speed/5)*5;if(units<5)return;const a=direction*Math.PI/180,ux=Math.sin(a),uy=-Math.cos(a),px=Math.cos(a),py=Math.sin(a),length=34;c.save();c.strokeStyle=col.wind;c.fillStyle=col.wind;c.lineWidth=2;c.beginPath();c.moveTo(x,y);c.lineTo(x+ux*length,y+uy*length);c.stroke();let pos=length,remaining=units;while(remaining>=50){const bx=x+ux*pos,by=y+uy*pos;c.beginPath();c.moveTo(bx,by);c.lineTo(bx-ux*10+px*11,by-uy*10+py*11);c.lineTo(bx-ux*20,by-uy*20);c.closePath();c.fill();pos-=11;remaining-=50;}while(remaining>=10){const bx=x+ux*pos,by=y+uy*pos;c.beginPath();c.moveTo(bx,by);c.lineTo(bx-ux*11+px*10,by-uy*11+py*10);c.stroke();pos-=6;remaining-=10;}if(remaining>=5){const bx=x+ux*pos,by=y+uy*pos;c.beginPath();c.moveTo(bx,by);c.lineTo(bx-ux*7+px*6,by-uy*7+py*6);c.stroke();}c.restore();}
 function render(d,index,o){
 const w=Number(o.size),h=Math.round(w*.75);canvas.width=w;canvas.height=h;
-const c=ctx,b=d.bounds,mid=(b.north+b.south)/2,geoAspect=(b.east-b.west)*Math.max(.15,Math.cos(mid*Math.PI/180))/(b.north-b.south);
-const maxW=w-170,maxH=h-220,plotAspect=Math.max(.35,Math.min(3.2,geoAspect));
-let pw=maxW,ph=pw/plotAspect;if(ph>maxH){ph=maxH;pw=ph*plotAspect;}
-const p={x:(w-pw)/2,y:126+(maxH-ph)/2,w:pw,h:ph};
-const col=o.negative?{paper:"#080808",text:"#fff",muted:"#ccc",grid:"#333",coast:"#eee",line:"#fff",wind:"#fff"}:{paper:"#fff",text:"#111",muted:"#555",grid:"#ddd",coast:"#111",line:"#111",wind:"#111"};
-c.fillStyle=col.paper;c.fillRect(0,0,w,h);
-c.fillStyle=col.text;c.font="bold 28px Arial";
-const title=d.type==="terrain"?"TERRAIN ELEVATION · COPERNICUS GLO-90":d.type==="surface"?"SURFACE PRESSURE ANALYSIS":d.type==="height"?o.level+" hPa GEOPOTENTIAL HEIGHT FIELD":o.level+" hPa UPPER-AIR WIND ANALYSIS";
-c.fillText(title,65,61);c.font="14px Arial";
-const valid=d.type==="terrain"?"STATIC DIGITAL ELEVATION MODEL":"VALID: "+d.times[index].replace("T"," ")+" UTC    ·    OPEN-METEO FORECAST";
-c.fillText(valid,67,88);
-const g=atTime(d,index);let range=null;if(o.shading&&d.type!=="surface")range=drawScalarField(c,g,b,p,o.negative);
-graticule(c,b,p,col);
-if(o.coast&&coastData)coastlines(c,b,p,col);
-if(o.contours){const step=d.type==="terrain"?250:d.type==="surface"?4:(Number(o.level)>=700?30:60);contours(c,g,b,p,step,col);}
-if(o.barbs&&d.type!=="terrain"){g.forEach(row=>row.forEach(v=>{const q=project(v.lon,v.lat,b,p);windBarb(c,q.x,q.y,v.speed,v.direction,col);}));}
-c.strokeStyle=col.text;c.lineWidth=1.5;c.strokeRect(p.x,p.y,p.w,p.h);
-if(range){const sx=65,sy=h-78,sw=210,sh=13,grad=c.createLinearGradient(sx,0,sx+sw,0);grad.addColorStop(0,o.negative?"#111":"#f2f2f2");grad.addColorStop(1,o.negative?"#eee":"#222");c.fillStyle=grad;c.fillRect(sx,sy,sw,sh);c.strokeStyle=col.text;c.strokeRect(sx,sy,sw,sh);c.font="12px Arial";c.fillStyle=col.text;c.textAlign="left";c.fillText(Math.round(range.min)+" m",sx,sy+29);c.textAlign="right";c.fillText(Math.round(range.max)+" m",sx+sw,sy+29);c.textAlign="left";}
-c.font="12px Arial";c.fillStyle=col.muted;
-const descriptor=d.type==="terrain"?"COPERNICUS GLO-90 TERRAIN ELEVATION · m":d.type==="surface"?"MEAN SEA-LEVEL PRESSURE · hPa": "GEOPOTENTIAL HEIGHT · m";
-c.fillText(descriptor+(o.barbs&&d.type!=="terrain"?"    ·    WIND BARBS · knots":""),65,h-35);
-c.textAlign="right";c.fillText("WEFAX STUDIO · FORECAST VISUALIZATION",w-65,h-35);c.textAlign="left";
+const c=ctx,b=d.bounds,mercSpan=mercY(b.north)-mercY(b.south),aspect=((b.east-b.west)*Math.PI/180)/mercSpan,maxW=w-160,maxH=h-205;
+let pw=maxW,ph=pw/aspect;if(ph>maxH){ph=maxH;pw=ph*aspect;}const p={x:(w-pw)/2,y:110+(maxH-ph)/2,w:pw,h:ph};
+const col=o.negative?{paper:"#080808",text:"#fff",muted:"#ccc",grid:"#555",coast:"#fff",line:"#fff",wind:"#fff"}:{paper:"#fff",text:"#111",muted:"#333",grid:"#bbb",coast:"#111",line:"#111",wind:"#111"};
+c.fillStyle=col.paper;c.fillRect(0,0,w,h);c.strokeStyle=col.text;c.lineWidth=2;c.strokeRect(35,28,w-70,h-56);
+const title=d.type==="surface"?"SURFACE PRESSURE ANALYSIS":o.level+" MB GEOPOTENTIAL HEIGHT + WIND";
+c.fillStyle=col.text;c.font="bold 25px Arial";c.fillText(title,60,64);c.font="13px Arial";c.fillText("NCEP GFS 0.25°  ·  VALID "+d.times[index].replace("T"," ")+" UTC",62,88);
+const g=atTime(d,index);graticule(c,b,p,col);if(o.coast&&coastData)coastlines(c,b,p,col);
+if(o.contours)contours(c,g,b,p,d.type==="surface"?4:60,col,o.labels,d.type);
+if(o.barbs){const stride=Math.max(1,Math.round(g.length/18));for(let r=1;r<g.length-1;r+=stride)for(let k=1;k<g[r].length-1;k+=stride){const v=g[r][k];if(!Number.isFinite(v.speed)||v.speed<30)continue;const q=project(v.lon,v.lat,b,p);windBarb(c,q.x,q.y,v.speed,v.direction,col);}}
+c.strokeStyle=col.text;c.lineWidth=1.5;c.strokeRect(p.x,p.y,p.w,p.h);c.font="12px Arial";c.fillStyle=col.muted;c.textAlign="left";
+const footer=d.type==="surface"?"MEAN SEA-LEVEL PRESSURE · 4 hPa ISOBARS · WIND BARBS ≥30 kt":"GEOPOTENTIAL HEIGHT · 60 m CONTOURS · 5640 m CONTOUR EMPHASIZED · WIND BARBS ≥30 kt";
+c.fillText(footer,60,h-39);c.textAlign="right";c.fillText("WEFAX STUDIO · FORECAST CHART",w-60,h-39);c.textAlign="left";
 }
 function placeholder(){const w=canvas.width,h=canvas.height;ctx.fillStyle="#fff";ctx.fillRect(0,0,w,h);ctx.strokeStyle="#222";ctx.strokeRect(40,40,w-80,h-80);ctx.textAlign="center";ctx.fillStyle="#111";ctx.font="bold 36px Arial";ctx.fillText("WEFAX STUDIO",w/2,h/2-16);ctx.font="18px Arial";ctx.fillText("Select an area and generate a weather chart.",w/2,h/2+22);ctx.textAlign="left";}
-function opts(){return{type:$("type").value,level:$("level").value,size:$("size").value,shading:$("shading").checked,barbs:$("barbs").checked,contours:$("contours").checked,coast:$("coast").checked,negative:$("negative").checked};}
+function opts(){return{type:$("type").value,level:$("level").value,size:$("size").value,barbs:$("barbs").checked,contours:$("contours").checked,labels:$("labels").checked,coast:$("coast").checked,negative:$("negative").checked};}
 async function generate(){if(!map){status("Map unavailable. Reload after checking your connection.","error");return;}if(!captureBounds())return;const o=opts(),button=$("generate");button.disabled=true;$("download").disabled=true;$("redraw").disabled=true;status(o.type==="terrain"?"Sampling Copernicus terrain elevations…":"Requesting weather samples…");try{const d=o.type==="terrain"?await fetchTerrain(bounds):await fetchGrid(bounds,Number($("density").value),o.type,o.level);dataCache=d;if(o.type==="terrain")setStaticTime();else fillTimes(d.times);optionsCache=o;const sampleCount=d.grid.length*d.grid.length;status("Received "+sampleCount+" grid samples. Rendering chart…");if(o.coast){try{await loadCoast();}catch(e){console.warn(e);}}render(dataCache,o.type==="terrain"?0:Number($("valid").value),o);$("download").disabled=false;$("redraw").disabled=false;status((o.type==="terrain"?"Terrain map generated":"Chart generated")+" · "+sampleCount+" sample points"+(o.type==="terrain"?" · Copernicus GLO-90":" · "+d.times[$("valid").value]+" UTC")+".","good");}catch(e){console.error(e);status(e.message||"Chart generation failed.","error");}finally{button.disabled=false;}}
-function redraw(){if(!dataCache)return;const o=opts();if(o.type!==dataCache.type||(o.type!=="terrain"&&(o.level!==dataCache.level||Number($("density").value)!==dataCache.size))){status("Chart type, pressure level, or grid density changed. Generate again to request matching data.");return;}optionsCache=o;render(dataCache,o.type==="terrain"?0:Number($("valid").value),o);$("download").disabled=false;status("Redrawn using cached data.","good");}
-function download(){if(!dataCache)return;const a=document.createElement("a"),stamp=$("valid").selectedOptions[0].textContent.replace(/[^0-9A-Za-z]+/g,"-");a.download="wefax-"+$("type").value+"-"+$("level").value+"hPa-"+stamp+".png";a.href=canvas.toDataURL("image/png");a.click();}
-$("capture").addEventListener("click",captureBounds);$("capture2").addEventListener("click",captureBounds);$("reset").addEventListener("click",()=>map&&map.setView([35,-100],4));$("generate").addEventListener("click",generate);$("redraw").addEventListener("click",redraw);$("download").addEventListener("click",download);$("valid").addEventListener("change",redraw);$("type").addEventListener("change",()=>{const t=$("type").value;$("levelBox").classList.toggle("hidden",t==="surface"||t==="terrain");$("barbs").checked=t==="wind"||t==="surface";$("shading").checked=t==="height"||t==="terrain";});["barbs","contours","coast","negative","shading","size"].forEach(id=>$(id).addEventListener("change",redraw));
+function redraw(){if(!dataCache)return;const o=opts();if(o.type!==dataCache.type||(o.type!=="surface"&&o.level!==dataCache.level)||Number($("density").value)!==dataCache.size){status("Product, pressure level, or grid sampling changed. Generate again to request matching data.");return;}optionsCache=o;render(dataCache,Number($("valid").value),o);$("download").disabled=false;status("Redrawn from cached GFS samples.","good");}
+function download(){if(!dataCache)return;const a=document.createElement("a"),stamp=$("valid").selectedOptions[0].textContent.replace(/[^0-9A-Za-z]+/g,"-");a.download="wefax-"+(dataCache.type==="surface"?"surface":"height-"+dataCache.level+"mb")+"-"+stamp+".png";a.href=canvas.toDataURL("image/png");a.click();}
+$("capture").addEventListener("click",captureBounds);$("capture2").addEventListener("click",captureBounds);$("reset").addEventListener("click",()=>map&&map.setView([35,-100],4));$("generate").addEventListener("click",generate);$("redraw").addEventListener("click",redraw);$("download").addEventListener("click",download);$("valid").addEventListener("change",redraw);$("type").addEventListener("change",()=>{$("levelBox").classList.toggle("hidden",$("type").value==="surface");$("barbs").checked=true;});["barbs","contours","labels","coast","negative","size"].forEach(id=>$(id).addEventListener("change",redraw));
 placeholder();initMap();
 })();
 </script>
