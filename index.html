@@ -104,7 +104,7 @@ const url=new URL(API),chunk=batch.points;
 url.searchParams.set("latitude",chunk.map(p=>p.lat.toFixed(3)).join(","));
 url.searchParams.set("longitude",chunk.map(p=>p.lon.toFixed(3)).join(","));
 url.searchParams.set("hourly",vars.join(","));url.searchParams.set("forecast_hours","48");
-url.searchParams.set("wind_speed_unit","kn");url.searchParams.set("timezone","UTC");url.searchParams.set("models","ncep_gfs025");url.searchParams.set("cell_selection","nearest");url.searchParams.set("elevation","nan");
+url.searchParams.set("wind_speed_unit","kn");url.searchParams.set("timezone","UTC");url.searchParams.set("models","ncep_gfs025");url.searchParams.set("cell_selection","nearest");url.searchParams.set("elevation",chunk.map(()=>"nan").join(","));
 const response=await fetch(url);if(!response.ok){let why="";try{why=(await response.json()).reason||"";}catch(e){}throw new Error("Open-Meteo HTTP "+response.status+(why?": "+why:""));}
 const raw=await response.json(),locations=Array.isArray(raw)?raw:[raw];
 if(locations.length!==chunk.length)throw new Error("Expected "+chunk.length+" weather locations, received "+locations.length+".");
