@@ -24,7 +24,7 @@ This is a contour chart, not a shaded terrain/elevation image. The contour lines
 ## Data and rendering
 
 - **Weather model:** NCEP GFS 0.25° selected explicitly through the Open-Meteo Forecast API.
-- **Grid-cell selection:** nearest model grid cell, with statistical elevation downscaling disabled.
+- **Grid-cell selection:** nearest model grid cell, with statistical elevation downscaling disabled by passing one `nan` elevation value for every requested coordinate.
 - **Sampling:** configurable 25 × 25, 41 × 41, or 61 × 61 geographic sample grid, requested in batches of at most 100 coordinates.
 - **Map selection:** Leaflet with OpenStreetMap tiles.
 - **Coastlines:** Natural Earth 1:110m coastline GeoJSON.
